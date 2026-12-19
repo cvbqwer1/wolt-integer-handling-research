@@ -1,95 +1,81 @@
-# Wolt Integer Handling Research
+# Wolt Numeric Handling and Cart Architecture Research
 
-**A 21-Day Security Research Project**
+**A 21-Day Security Research Project | December 2026**
 
-Research into numeric handling, quantity serialization, cart architecture, and potential business logic weaknesses in Wolt's web application.
+## Overview
 
----
+This repository documents an independent security research investigation into numeric handling, quantity validation, frontend arithmetic, cart architecture, and checkout payload construction in the Wolt Consumer web application.
 
-## 1. Overview
+The research began with a hypothesis about potential integer overflow in cart quantity handling. It later expanded into frontend numeric representation, price calculations, quantity constraints, and the architecture of the newer Cart API.
 
-This project documents a 21-day security research investigation into how Wolt's cart systems handle numeric values, quantities, and item data.
+> **Research status:** No integer overflow, price manipulation, authorization bypass, or other security vulnerability has been confirmed. This repository documents technical observations, hypotheses, testing methodology, and research limitations.
 
-The research focused on understanding frontend implementation, API request structures, numeric serialization, and potential inconsistencies between client-side calculations and server-side validation.
+## Research Questions
 
-The investigation covered two cart architectures:
+1. How are item quantities and prices represented in the frontend?
+2. Where does the frontend calculate item totals and checkout amounts?
+3. What client-side quantity constraints are implemented?
+4. How do the Legacy Basket and New Cart architectures differ?
+5. How are decimal values serialized and deserialized?
+6. Does available evidence establish whether the backend independently validates quantities and recalculates prices?
 
-- Legacy Basket (`/order-xp/v1/baskets`)
-- New Cart (`/cx/v1/carts`)
+## Main Technical Observations
 
-The primary research question was:
-
-**Can inconsistencies in numeric representation, quantity validation, or data processing lead to unexpected cart behavior or business logic vulnerabilities?**
-
----
-
-## 2. Research Objectives
-
-- Analyze numeric handling in cart operations.
-- Understand quantity serialization and deserialization.
-- Investigate JavaScript Number precision limitations.
-- Identify frontend quantity validation mechanisms.
-- Examine API request and response structures.
-- Understand the relationship between frontend validation and backend processing.
-- Identify potential integer overflow and precision-loss scenarios.
-
----
-
-## 3. Research Scope
-
-### 3.1 Legacy Basket
+### 1. Legacy Basket API
 
 Endpoint investigated:
 
 `POST /order-xp/v1/baskets`
 
-Research activities:
+The frontend schema contained numeric fields including:
 
-- Examined basket request structures.
-- Investigated the numeric `count` field.
-- Analyzed item quantity handling.
-- Performed manual testing of numeric behavior.
+- `count`
+- `price`
 
-### 3.2 New Cart Architecture
+Both were represented as JavaScript `number` values in the observed frontend schema.
 
-Relevant API endpoints identified:
+Manual testing included different numeric and non-numeric input categories. A negative quantity was recalled as receiving a validation response equivalent to:
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| POST | `/cx/v1/carts/items` | Add items |
-| PATCH | `/cx/v1/carts/{cartPdrn}/items` | Update cart items |
-| GET | `/cx/v1/carts/by-id/{cartPdrn}` | Retrieve cart |
+`Input should be greater than 0`
 
-Frontend investigation covered:
+The exact response records for every tested input are not currently available.
 
-- Cart coordinator.
-- Queue management.
-- Add-item request flow.
-- Cart identity handling.
-- Quantity serialization.
+### 2. Frontend Arithmetic
 
-### 3.3 Numeric Serialization
+Static analysis identified frontend pricing operations in Webpack module `627043`.
 
-A frontend BigDecimal conversion implementation was identified.
+Observed logic included:
 
-Observed behavior:
+- Per-unit price multiplied by quantity.
+- A separate weighted-item calculation.
+- Quantity and unit-weight conversion.
+- Quantity aggregation.
+- Rounding through `Math.round()`.
 
-- Numeric values are rounded to six decimal places.
-- Values are converted into string representations.
-- Decimal precision is stored separately through `decimal_places`.
-- JavaScript Number is used before BigInt conversion.
+These findings describe frontend calculations and do not establish how the backend calculates or validates monetary values.
 
-This raised a research question about potential precision loss when handling sufficiently large numeric values.
+### 3. Checkout Payload Construction
 
-These observations concern frontend code and do not establish backend vulnerability.
+Webpack module `789115` contained a checkout-related payload builder.
 
----
+The investigated function was associated with constructing a `purchase_plan` using pricing and item information.
 
-## 4. Technical Observations
+This was a static frontend observation. It does not demonstrate that client-supplied pricing is trusted by the backend.
 
-### BigDecimal Representation
+### 4. Quantity Constraints
 
-The frontend represents decimal values using:
+Frontend analysis identified quantity-clamping logic involving:
+
+- `quantityLeft`
+- `maxQuantityPerPurchase`
+
+These values were used in a cart restore/reload-related flow.
+
+A separate approximate cart quantity limit of 99–150 was recalled during manual testing, but the exact configured limit has not been independently verified.
+
+### 5. BigDecimal Serialization
+
+A newer cart-related frontend module contained a BigDecimal-like representation:
 
 ```json
 {
@@ -98,97 +84,83 @@ The frontend represents decimal values using:
 }
 ```
 
-This representation separates the numeric value from its decimal precision.
+The observed serialization path involved:
 
-### Quantity Processing
+- Rounding to six decimal places.
+- Conversion into an integer-like string.
+- JavaScript `BigInt`.
+- Separate decimal precision metadata.
+- JavaScript `Number` in a decoding path.
 
-The research identified frontend logic related to:
+This raised a potential frontend precision consideration, but no backend precision vulnerability was demonstrated.
 
-- Quantity encoding.
-- Quantity decoding.
-- Maximum purchase quantity.
-- Remaining quantity.
-- Cart item updates.
+### 6. New Cart Architecture
 
-### Cart Coordinator
+Frontend resources exposed routes including:
 
-Module `345084` was extracted for static analysis.
-
-The investigation identified:
-
-- Queue-based cart operations.
-- `enqueueAdd()`.
-- Cart identity construction.
-- Add-item request coordination.
-
----
-
-## 5. Tools and Environment
-
-| Tool | Purpose |
+| Method | Endpoint |
 |---|---|
-| Kali Linux | Research environment |
-| Python | Static analysis automation |
-| JavaScript bundle analysis | Frontend investigation |
-| grep | Searching bundle contents |
-| Burp Suite Community | HTTP request inspection |
-| Git | Version control |
-| GitHub | Research documentation |
+| POST | `/cx/v1/carts/items` |
+| PATCH | `/cx/v1/carts/{cartPdrn}/items` |
+| GET | `/cx/v1/carts/by-id/{cartPdrn}` |
 
----
+Static analysis also identified cart coordination logic in module `345084`, including queue-based operations and cart identity handling.
 
-## 6. Scripts
+Dynamic testing remained incomplete because a valid `cart_pdrn` and corresponding request context were unavailable.
 
-### module_extractor.py
+## Important Webpack Modules
 
-Python utility used to extract individual JavaScript modules from a bundled application file.
-
-The extracted modules can then be examined independently during static analysis.
-
----
-
-## 7. Testing Status
-
-| Research Area | Status |
+| Module | Research observation |
 |---|---|
-| Legacy Basket numeric handling | Manually tested |
-| New Cart API architecture | Investigated |
-| BigDecimal serialization | Frontend implementation analyzed |
-| Cart Coordinator | Static analysis completed |
-| New Cart backend validation | Not fully verified |
-| Server-side integer overflow | Not confirmed |
-| Security impact | Not established |
+| `627043` | Frontend price calculation and weighted-item arithmetic |
+| `789115` | Checkout payload construction and `purchase_plan` |
+| `345084` | Cart coordination and queue-based operations |
+| `549183` | BigDecimal-like numeric serialization |
 
----
+Module identifiers are specific to the analyzed frontend bundle and may change between deployments.
 
-## 8. Limitations
+## Research Tools
 
-- Backend implementation was not directly inspected.
-- Frontend observations cannot independently establish server-side behavior.
-- New Cart dynamic testing was limited by the absence of a valid cart identifier and corresponding request context.
-- No confirmed security impact was established.
+- Kali Linux / WSL
+- Python
+- HTTPX
+- JavaScript bundle analysis
+- Python regular expressions
+- grep
+- wget
+- Browser Developer Tools
+- Burp Suite Community
+- Git
+- GitHub
+- Wayback Machine
 
----
+A Python utility named `module_extractor.py` was developed to extract individual Webpack modules from a downloaded JavaScript bundle.
 
-## 9. Conclusion
+## Research Documentation
 
-This 21-day investigation provided practical experience in:
+| File | Description |
+|---|---|
+| `research/research-log.md` | Chronological research history |
+| `research/legacy-basket-testing.md` | Legacy Basket investigation |
+| `research/frontend-arithmetic.md` | Frontend numeric calculations |
+| `research/validation-and-boundaries.md` | Input validation and numeric boundaries |
+| `research/cart-architecture.md` | New Cart architecture |
+| `research/backend-re
+## Scope and Safety
 
-- JavaScript bundle analysis.
-- API architecture investigation.
-- Numeric representation and serialization.
-- Cart business logic analysis.
-- Manual security testing.
-- Python-based static analysis.
+Only test systems and accounts explicitly authorized by the applicable security program. Do not send extreme values, create orders, manipulate payments, or access other users' data unless the program rules explicitly permit the exact test.
 
-The research produced technical observations and potential areas for further investigation.
+Use controlled test accounts and non-production reproduction where possible.
 
-**No vulnerability is claimed or confirmed by this research.**
+Credentials, cookies, bearer tokens, session identifiers, personal data, and raw authenticated request dumps must never be committed.
 
----
+Any credential previously exposed in a chat, terminal transcript, file, or repository should be treated as compromised and revoked or rotated.
 
-## Disclaimer
+## Evidence Language
 
-This repository documents independent security research for educational and defensive purposes.
+This repository distinguishes:
 
-All testing should be conducted within authorized scope and in accordance with the relevant security testing policy.
+- **Observed:** Directly visible in a source fragment, response, or test record.
+- **Indicated:** Supported by context but not independently verified.
+- **Hypothesis:** A question requiring further evidence.
+- **Not established:** No reliable evidence currently demonstrates the claim.
