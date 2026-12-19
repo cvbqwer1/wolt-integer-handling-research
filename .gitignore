@@ -1,0 +1,20 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# JavaScript research bundles
+wolt-*.js
+module-*.js
+
+# Environment and credentials
+.env
+.env.*
+*.pem
+
+# Burp Suite exports
+*.burp
+*.xml
+
+# Temporary files
+*.tmp
+*.log
